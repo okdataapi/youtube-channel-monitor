@@ -176,10 +176,10 @@ which means accepting our almost
 
 | What | Endpoint | Price |
 |---|---|---|
-| A channel's subscribers, video count and total views | [`youtube.channels.get`](https://okdata.online/apis/youtube/channels/get/?src=gh-youtube-channel-monitor) | $0.002 per channel |
-| A channel's newest videos, about 30 a page | [`youtube.channels.videos.list`](https://okdata.online/apis/youtube/channels/videos/list/?src=gh-youtube-channel-monitor) | $0.002 per page |
-| One video's exact views, likes and comments | [`youtube.videos.get`](https://okdata.online/apis/youtube/videos/get/?src=gh-youtube-channel-monitor) | $0.002 per video |
-| One transcript (only with `--transcripts`) | [`youtube.videos.transcript.get`](https://okdata.online/apis/youtube/videos/transcript/get/?src=gh-youtube-channel-monitor) | $0.004 |
+| A channel's subscribers, video count and total views | [`youtube.channels.get`](https://okdata.online/apis/youtube/channels/get/?src=gh-youtube-channel-monitor) | $0.005 per channel |
+| A channel's newest videos, about 30 a page | [`youtube.channels.videos.list`](https://okdata.online/apis/youtube/channels/videos/list/?src=gh-youtube-channel-monitor) | $0.0025 per page |
+| One video's exact views, likes and comments | [`youtube.videos.get`](https://okdata.online/apis/youtube/videos/get/?src=gh-youtube-channel-monitor) | $0.0025 per video |
+| One transcript (only with `--transcripts`) | [`youtube.videos.transcript.get`](https://okdata.online/apis/youtube/videos/transcript/get/?src=gh-youtube-channel-monitor) | $0.005 |
 
 The video list shows counts the way YouTube rounds them ("75K views") and no likes, so each recorded video gets its
 own call for exact numbers; `--videos` sets how many. Three channels with the default 10 videos each, once a day:
