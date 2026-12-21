@@ -6,7 +6,7 @@ uploaded since last time, which videos are taking off, and how each channel's nu
 
 One Python file (standard library only) and one Node file (no dependencies), same flags, same CSVs. Run it by hand,
 from cron, or let the included GitHub Action take a snapshot every day and commit the CSVs. No YouTube login: the
-data comes from the [okdata](https://okdata.online/?src=gh-youtube-channel-monitor) API at $0.002 per call.
+data comes from the [okdata](https://okdata.online/?src=gh-youtube-channel-monitor) API at $0.0025–$0.005 per call.
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/okdataapi/youtube-channel-monitor/blob/main/youtube_monitor.ipynb)
 Try it in the browser first: the notebook asks for your key, takes a snapshot, then shows the channels, their newest
@@ -176,14 +176,14 @@ which means accepting our almost
 
 | What | Endpoint | Price |
 |---|---|---|
-| A channel's subscribers, video count and total views | [`youtube.channels.get`](https://okdata.online/apis/youtube/channels/get/?src=gh-youtube-channel-monitor) | $0.005 per channel |
-| A channel's newest videos, about 30 a page | [`youtube.channels.videos.list`](https://okdata.online/apis/youtube/channels/videos/list/?src=gh-youtube-channel-monitor) | $0.0025 per page |
-| One video's exact views, likes and comments | [`youtube.videos.get`](https://okdata.online/apis/youtube/videos/get/?src=gh-youtube-channel-monitor) | $0.0025 per video |
-| One transcript (only with `--transcripts`) | [`youtube.videos.transcript.get`](https://okdata.online/apis/youtube/videos/transcript/get/?src=gh-youtube-channel-monitor) | $0.005 |
+| A channel's subscribers, video count and total views | [`youtube.get.channel`](https://okdata.online/apis/youtube/channels/get/?src=gh-youtube-channel-monitor) | $0.005 per channel |
+| A channel's newest videos, about 30 a page | [`youtube.list.channel_videos`](https://okdata.online/apis/youtube/channels/videos/list/?src=gh-youtube-channel-monitor) | $0.0025 per page |
+| One video's exact views, likes and comments | [`youtube.get.video`](https://okdata.online/apis/youtube/videos/get/?src=gh-youtube-channel-monitor) | $0.0025 per video |
+| One transcript (only with `--transcripts`) | [`youtube.get.video_transcript`](https://okdata.online/apis/youtube/videos/transcript/get/?src=gh-youtube-channel-monitor) | $0.005 |
 
 The video list shows counts the way YouTube rounds them ("75K views") and no likes, so each recorded video gets its
 own call for exact numbers; `--videos` sets how many. Three channels with the default 10 videos each, once a day:
-36 calls, $0.072 a day, about $2.20 a month. With `--videos 5` it is 21 calls, $0.042 a day. Before calling anything,
+36 calls, $0.0975 a day, about $2.90 a month. With `--videos 5` it is 21 calls, $0.06 a day. Before calling anything,
 the script reads the current prices from the public catalog (`GET https://api.okdata.online/v1/catalog`, no key
 needed), prints the most the run can cost and refuses runs over `--budget`; it checks the budget again before every
 call. Full price list: [prices.json](https://github.com/okdataapi/okdata/blob/main/docs/prices.json).

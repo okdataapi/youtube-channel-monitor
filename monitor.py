@@ -8,8 +8,8 @@ the most views, and how each channel's totals moved. Run it every day from cron 
 become a time series you can chart. With --transcripts N it also saves the transcripts of the newest new uploads
 as text files, ready to summarise with an LLM.
 
-Data comes from the okdata API (https://okdata.online/?src=gh-youtube-channel-monitor), $0.002 per call.
-Python 3.9+, standard library only. The key goes in the OKDATA_API_KEY environment variable.
+Data comes from the okdata API (https://okdata.online/?src=gh-youtube-channel-monitor), $0.0025–$0.005 per
+call. Python 3.9+, standard library only. The key goes in the OKDATA_API_KEY environment variable.
 
     python3 monitor.py --channel @NASA --channel @TED
     python3 monitor.py --channel https://www.youtube.com/@NASA --videos 20 --transcripts 2 --dry-run
@@ -38,13 +38,13 @@ SOURCE = "gh-youtube-channel-monitor"
 SIGN_UP = f"https://okdata.online/signup/?src={SOURCE}"
 CONSOLE = f"https://okdata.online/console/?src={SOURCE}"
 API = os.environ.get("OKDATA_BASE_URL", "https://api.okdata.online").rstrip("/")
-CHANNEL = "youtube.channels.get"
-CHANNEL_VIDEOS = "youtube.channels.videos.list"
-VIDEO = "youtube.videos.get"
-TRANSCRIPT = "youtube.videos.transcript.get"
+CHANNEL = "youtube.get.channel"
+CHANNEL_VIDEOS = "youtube.list.channel_videos"
+VIDEO = "youtube.get.video"
+TRANSCRIPT = "youtube.get.video_transcript"
 # Fallback prices (USD) if the free catalog cannot be read; the live catalog wins.
-PRICES = {CHANNEL: Decimal("0.002"), CHANNEL_VIDEOS: Decimal("0.002"), VIDEO: Decimal("0.002"),
-          TRANSCRIPT: Decimal("0.004")}
+PRICES = {CHANNEL: Decimal("0.005"), CHANNEL_VIDEOS: Decimal("0.0025"), VIDEO: Decimal("0.0025"),
+          TRANSCRIPT: Decimal("0.005")}
 LIST_PAGE = 30  # videos on one page of a channel's video list
 CHANNEL_FIELDS = ["run_at", "channel", "channel_id", "name", "subscribers", "videos", "views"]
 VIDEO_FIELDS = ["run_at", "channel", "video_id", "url", "title", "published_at", "duration_s", "views", "likes",
@@ -116,7 +116,8 @@ class Okdata:
         """Current prices from the free catalog (no key needed); the built-in table if it cannot be read."""
         try:
             data = request_json(f"{API}/v1/catalog", self._headers(None), self.sleep)["data"]
-            live = {e["id"]: dollars(e.get("maxCharge")) for e in data["endpoints"]}
+            live = {name: dollars(e.get("maxCharge")) for e in data["endpoints"]
+                    for name in [e["id"], *(e.get("previousIds") or [])]}
             self.caps = {k: live.get(k) or v for k, v in PRICES.items()}
         except (ApiError, KeyError, TypeError, AttributeError):
             self.caps = dict(PRICES)
@@ -707,8 +708,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         allow_abbrev=False,
         description="Monitor YouTube channels: append their totals and their newest videos' counts to two CSVs, "
-                    "then report new uploads, the biggest movers and subscriber changes (okdata API, $0.002 per "
-                    "call).")
+                    "then report new uploads, the biggest movers and subscriber changes (okdata API, $0.0025–$0.005 "
+                    "per call).")
     p.add_argument("--channel", action="append", type=channel, metavar="CHANNEL",
                    help="a handle (@NASA), a channel ID (UC…) or a channel link (repeat for more)")
     p.add_argument("--videos", type=whole_number(1), default=10, metavar="N",

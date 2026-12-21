@@ -7,8 +7,8 @@
 // the most views, and how each channel's totals moved. With --transcripts N it also saves the transcripts of the
 // newest new uploads as text files. Same flags, same CSVs, same files and same report as monitor.py.
 //
-// Data comes from the okdata API (https://okdata.online/?src=gh-youtube-channel-monitor), $0.002 per call.
-// Node 18+, no dependencies. The key goes in the OKDATA_API_KEY environment variable.
+// Data comes from the okdata API (https://okdata.online/?src=gh-youtube-channel-monitor), $0.0025–$0.005 per
+// call. Node 18+, no dependencies. The key goes in the OKDATA_API_KEY environment variable.
 //
 //   node monitor.mjs --channel @NASA --channel @TED
 //   node monitor.mjs --channel https://www.youtube.com/@NASA --videos 20 --transcripts 2 --dry-run
@@ -26,14 +26,14 @@ const VERSION = '0.1.0';
 const SOURCE = 'gh-youtube-channel-monitor';
 const SIGN_UP = `https://okdata.online/signup/?src=${SOURCE}`;
 const CONSOLE = `https://okdata.online/console/?src=${SOURCE}`;
-const CHANNEL = 'youtube.channels.get';
-const CHANNEL_VIDEOS = 'youtube.channels.videos.list';
-const VIDEO = 'youtube.videos.get';
-const TRANSCRIPT = 'youtube.videos.transcript.get';
+const CHANNEL = 'youtube.get.channel';
+const CHANNEL_VIDEOS = 'youtube.list.channel_videos';
+const VIDEO = 'youtube.get.video';
+const TRANSCRIPT = 'youtube.get.video_transcript';
 // Money is kept as whole 1e-8 USD units so sums are exact.
 const UNIT = 100_000_000;
 // Fallback prices (USD) if the free catalog cannot be read; the live catalog wins.
-const PRICES = { [CHANNEL]: '0.002', [CHANNEL_VIDEOS]: '0.002', [VIDEO]: '0.002', [TRANSCRIPT]: '0.004' };
+const PRICES = { [CHANNEL]: '0.005', [CHANNEL_VIDEOS]: '0.0025', [VIDEO]: '0.0025', [TRANSCRIPT]: '0.005' };
 const LIST_PAGE = 30; // videos on one page of a channel's video list
 export const CHANNEL_FIELDS = ['run_at', 'channel', 'channel_id', 'name', 'subscribers', 'videos', 'views'];
 export const VIDEO_FIELDS = ['run_at', 'channel', 'video_id', 'url', 'title', 'published_at', 'duration_s', 'views',
@@ -110,7 +110,8 @@ class Okdata {
   async prices() {
     try {
       const body = await requestJson(`${this.api}/v1/catalog`, this.headers(null), this.sleep);
-      const live = new Map(body.data.endpoints.map((e) => [e.id, toUnits(e.maxCharge)]));
+      const live = new Map(body.data.endpoints.flatMap(
+        (e) => [e.id, ...(e.previousIds ?? [])].map((id) => [id, toUnits(e.maxCharge)])));
       for (const [id, fallback] of Object.entries(PRICES)) this.caps[id] = live.get(id) || toUnits(fallback);
     } catch {
       this.caps = Object.fromEntries(Object.entries(PRICES).map(([k, v]) => [k, toUnits(v)]));
@@ -534,7 +535,7 @@ const USAGE_LINE = `usage: node monitor.mjs [--channel CHANNEL]... [--videos N] 
 `;
 const USAGE = `${USAGE_LINE}
 Monitor YouTube channels: append their totals and their newest videos' counts to two CSVs, then report new
-uploads, the biggest movers and subscriber changes (okdata API, $0.002 per call).
+uploads, the biggest movers and subscriber changes (okdata API, $0.0025–$0.005 per call).
 
   --channel CHANNEL  a handle (@NASA), a channel ID (UC…) or a channel link (repeat for more)
   --videos N         newest videos to record per channel, one call each (default 10)

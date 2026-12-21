@@ -27,10 +27,10 @@ from mock_okdata import TEST_KEY, MockOkdata, error, ok  # noqa: E402
 API = json.loads((FIXTURES / "api.json").read_text(encoding="utf-8"))
 MOON = "UCMoonLabSpaceChannel123"
 ARGS = ["--channel", "@TrailKit", "--channel", f"https://www.youtube.com/channel/{MOON}/videos", "--videos", "2"]
-CHANNEL_PATH = "/v1/youtube/channels/get"
-LIST_PATH = "/v1/youtube/channels/videos/list"
-VIDEO_PATH = "/v1/youtube/videos/get"
-TRANSCRIPT_PATH = "/v1/youtube/videos/transcript/get"
+CHANNEL_PATH = "/v1/youtube/get/channel"
+LIST_PATH = "/v1/youtube/list/channel_videos"
+VIDEO_PATH = "/v1/youtube/get/video"
+TRANSCRIPT_PATH = "/v1/youtube/get/video_transcript"
 
 
 def fixture(name: str) -> str:
@@ -52,21 +52,21 @@ class MonitorTest(unittest.TestCase):
 
     def channel_page(self, query: dict) -> tuple:
         item = API["runs"][self.run_index]["channels"].get(query.get("username") or query.get("id"))
-        return (200, ok("youtube.channels.get", item=item)) if item else (404, error("not_found"))
+        return (200, ok("youtube.get.channel", item=item, amount="0.005")) if item else (404, error("not_found"))
 
     def list_page(self, query: dict) -> tuple:
         pages = API["runs"][self.run_index]["lists"].get(query.get("username") or query.get("id")) or [[]]
         index = int(query.get("cursor") or 0)
         more = str(index + 1) if index + 1 < len(pages) else None
-        return 200, ok("youtube.channels.videos.list", items=pages[index], next_cursor=more)
+        return 200, ok("youtube.list.channel_videos", items=pages[index], next_cursor=more, amount="0.0025")
 
     def video_page(self, query: dict) -> tuple:
         item = API["runs"][self.run_index]["videos"].get(query["id"])
-        return (200, ok("youtube.videos.get", item=item)) if item else (404, error("not_found"))
+        return (200, ok("youtube.get.video", item=item, amount="0.0025")) if item else (404, error("not_found"))
 
     def transcript_page(self, query: dict) -> tuple:
         item = API["transcripts"].get(query["id"])
-        return (200, ok("youtube.videos.transcript.get", item=item, amount="0.004")) if item else (
+        return (200, ok("youtube.get.video_transcript", item=item, amount="0.005")) if item else (
             404, error("not_found"))
 
     def run_tool(self, *argv: str, key: str = TEST_KEY, run: int = 0) -> tuple:
@@ -84,7 +84,7 @@ class MonitorTest(unittest.TestCase):
         code, out, log = self.run_tool(*ARGS, "--transcripts", "1", run=0)
         self.assertEqual(code, 0, log)
         self.assertIn("(first run)", out)
-        self.assertIn("spent $0.02", log)  # 2 x (profile + list + 2 videos) at $0.002, 1 transcript at $0.004
+        self.assertIn("spent $0.03", log)  # 2 x (profile $0.005 + list + 2 videos at $0.0025), 1 transcript $0.005
         code, out, log = self.run_tool(*ARGS, "--transcripts", "1", run=1)
         self.assertEqual(code, 0, log)
         self.assertEqual(self.csv_text("channels.csv"), fixture("expected-channels.csv"))
@@ -114,25 +114,32 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(rows[3]["duration_s"], "5")  # sent as 5.0
 
     def test_dry_run_needs_no_key_and_spends_nothing(self) -> None:
-        self.api.prices = {"youtube.channels.get": "0.002", "youtube.channels.videos.list": "0.002",
-                           "youtube.videos.get": "0.003", "youtube.videos.transcript.get": "0.004"}
+        self.api.prices = {"youtube.get.channel": "0.002", "youtube.list.channel_videos": "0.002",
+                           "youtube.get.video": "0.003", "youtube.get.video_transcript": "0.004"}
         code, _, log = self.run_tool(*ARGS, "--transcripts", "1", "--dry-run", key="")
         self.assertEqual(code, 0)
         self.assertIn("+ up to 1 transcript(s) = up to 9 call(s); at most $0.024", log)
         self.assertEqual(self.api.paid(), [])
         self.assertFalse(self.out.exists())
 
+    def test_a_price_listed_under_an_earlier_id_is_found(self) -> None:
+        self.api.prices = {"youtube.renamed.video": "0.05"}
+        self.api.previous = {"youtube.renamed.video": [tool.VIDEO]}
+        code, _, log = self.run_tool("--channel", "@trailkit", "--videos", "2", "--dry-run", key="")
+        self.assertEqual(code, 0)
+        self.assertIn("up to 4 call(s); at most $0.1075\n", log)  # 0.005 + 0.0025 built in, 2 x 0.05 live
+
     def test_budget_and_missing_key_stop_before_any_call(self) -> None:
         code, _, log = self.run_tool(*ARGS, "--transcripts", "1", "--budget", "0.01")
         self.assertEqual(code, 3)
-        self.assertIn("at most $0.02", log)
+        self.assertIn("at most $0.03", log)
         code, _, log = self.run_tool(*ARGS, key="")
         self.assertEqual(code, 2)
         self.assertIn("signup/?src=gh-youtube-channel-monitor", log)
         self.assertEqual(self.api.paid(), [])
 
     def test_failed_channel_totals_keep_the_videos_and_every_charged_attempt_counts(self) -> None:
-        failed = {**error("upstream_failed", retry="yes"), "charged": True, "amount": "0.002"}
+        failed = {**error("upstream_failed", retry="yes"), "charged": True, "amount": "0.005"}
         self.api.routes[CHANNEL_PATH] = lambda q: (502, failed) if q.get("id") else self.channel_page(q)
         code, out, log = self.run_tool(*ARGS)
         self.assertEqual(code, 4, log)
@@ -140,7 +147,7 @@ class MonitorTest(unittest.TestCase):
         self.assertIn(f"  {MOON}  no channel totals this run", out)
         self.assertIn(f"{MOON}: 2 videos", log)
         self.assertEqual(len([c for c in self.api.paid() if c["path"] == CHANNEL_PATH]), 4)  # 1 + 3 attempts
-        self.assertIn("spent $0.02", log)  # 0.008 per channel + 3 charged attempts at 0.002
+        self.assertIn("spent $0.035", log)  # 0.0125 + 0.0075 for the other list and videos + 3 attempts at 0.005
 
     def test_a_failed_video_is_skipped_and_the_rest_saved(self) -> None:
         self.api.routes[VIDEO_PATH] = lambda q: (404, error("not_found")) if q["id"] == "trail000001" else (
@@ -166,10 +173,10 @@ class MonitorTest(unittest.TestCase):
             body["meta"]["billing"]["amount"] = "0.004"  # more than the catalog said
             return status, body
         self.api.routes[VIDEO_PATH] = pricey
-        code, out, log = self.run_tool(*ARGS, "--budget", "0.016")
+        code, out, log = self.run_tool(*ARGS, "--budget", "0.025")
         self.assertEqual(code, 1, log)
         self.assertIn(f"{MOON}: video moon0000002: budget_reached", log)
-        self.assertIn("spent $0.016", log)
+        self.assertIn("spent $0.023", log)
         self.assertIn("Trail Kit · 182,000 subscribers", out)  # what was paid for is saved and reported
 
     def test_appends_cleanly_to_a_file_without_a_final_newline(self) -> None:
@@ -244,7 +251,7 @@ class MonitorTest(unittest.TestCase):
         code, _, log = self.run_tool("--channel", "@trailkit", "--videos", "2")
         self.assertEqual(code, 4, log)
         self.assertIn("(charged: unknown)", log)
-        self.assertIn("spent $0.006 (and up to $0.002 more on calls whose answers were lost)", log)
+        self.assertIn("spent $0.01 (and up to $0.0025 more on calls whose answers were lost)", log)
 
 
 class HelpersTest(unittest.TestCase):

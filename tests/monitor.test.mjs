@@ -15,10 +15,10 @@ const API = JSON.parse(readFileSync(new URL('api.json', FIXTURES), 'utf8'));
 const fixture = (name) => readFileSync(new URL(name, FIXTURES), 'utf8');
 const MOON = 'UCMoonLabSpaceChannel123';
 const ARGS = ['--channel', '@TrailKit', '--channel', `https://www.youtube.com/channel/${MOON}/videos`, '--videos', '2'];
-const CHANNEL_PATH = '/v1/youtube/channels/get';
-const LIST_PATH = '/v1/youtube/channels/videos/list';
-const VIDEO_PATH = '/v1/youtube/videos/get';
-const TRANSCRIPT_PATH = '/v1/youtube/videos/transcript/get';
+const CHANNEL_PATH = '/v1/youtube/get/channel';
+const LIST_PATH = '/v1/youtube/list/channel_videos';
+const VIDEO_PATH = '/v1/youtube/get/video';
+const TRANSCRIPT_PATH = '/v1/youtube/get/video_transcript';
 
 function sink() {
   const chunks = [];
@@ -33,20 +33,21 @@ describe('monitor.mjs against a mock API', () => {
 
   const channelPage = (q) => {
     const item = API.runs[runIndex].channels[q.username ?? q.id];
-    return item ? [200, ok('c', { item })] : [404, error('not_found')];
+    return item ? [200, ok('c', { item, amount: '0.005' })] : [404, error('not_found')];
   };
   const listPage = (q) => {
     const pages = API.runs[runIndex].lists[q.username ?? q.id] ?? [[]];
     const index = Number(q.cursor ?? 0);
-    return [200, ok('l', { items: pages[index], nextCursor: index + 1 < pages.length ? String(index + 1) : null })];
+    const nextCursor = index + 1 < pages.length ? String(index + 1) : null;
+    return [200, ok('l', { items: pages[index], nextCursor, amount: '0.0025' })];
   };
   const videoPage = (q) => {
     const item = API.runs[runIndex].videos[q.id];
-    return item ? [200, ok('v', { item })] : [404, error('not_found')];
+    return item ? [200, ok('v', { item, amount: '0.0025' })] : [404, error('not_found')];
   };
   const transcriptPage = (q) => {
     const item = API.transcripts[q.id];
-    return item ? [200, ok('t', { item, amount: '0.004' })] : [404, error('not_found')];
+    return item ? [200, ok('t', { item, amount: '0.005' })] : [404, error('not_found')];
   };
 
   beforeEach(async () => {
@@ -84,7 +85,7 @@ describe('monitor.mjs against a mock API', () => {
     let r = await runTool([...ARGS, '--transcripts', '1'], { run: 0 });
     assert.equal(r.code, 0, r.log);
     assert.match(r.out, /\(first run\)/);
-    assert.match(r.log, /spent \$0\.02\n/);
+    assert.match(r.log, /spent \$0\.03\n/);
     r = await runTool([...ARGS, '--transcripts', '1'], { run: 1 });
     assert.equal(r.code, 0, r.log);
     assert.equal(csvText('channels.csv'), fixture('expected-channels.csv'));
@@ -112,8 +113,8 @@ describe('monitor.mjs against a mock API', () => {
 
   test('dry run needs no key and spends nothing', async () => {
     api.prices = {
-      'youtube.channels.get': '0.002', 'youtube.channels.videos.list': '0.002', 'youtube.videos.get': '0.003',
-      'youtube.videos.transcript.get': '0.004',
+      'youtube.get.channel': '0.002', 'youtube.list.channel_videos': '0.002', 'youtube.get.video': '0.003',
+      'youtube.get.video_transcript': '0.004',
     };
     const r = await runTool([...ARGS, '--transcripts', '1', '--dry-run'], { key: '' });
     assert.equal(r.code, 0);
@@ -122,10 +123,18 @@ describe('monitor.mjs against a mock API', () => {
     assert.equal(existsSync(out), false);
   });
 
+  test('a price listed under an earlier id is found', async () => {
+    api.prices = { 'youtube.renamed.video': '0.05' };
+    api.previous = { 'youtube.renamed.video': ['youtube.get.video'] };
+    const r = await runTool(['--channel', '@trailkit', '--videos', '2', '--dry-run'], { key: '' });
+    assert.equal(r.code, 0);
+    assert.match(r.log, /up to 4 call\(s\); at most \$0\.1075\n/); // 0.005 + 0.0025 built in, 2 x 0.05 live
+  });
+
   test('budget and a missing key stop before any call', async () => {
     let r = await runTool([...ARGS, '--transcripts', '1', '--budget', '0.01']);
     assert.equal(r.code, 3);
-    assert.match(r.log, /at most \$0\.02\n/);
+    assert.match(r.log, /at most \$0\.03\n/);
     r = await runTool(ARGS, { key: '' });
     assert.equal(r.code, 2);
     assert.match(r.log, /signup\/\?src=gh-youtube-channel-monitor/);
@@ -133,7 +142,7 @@ describe('monitor.mjs against a mock API', () => {
   });
 
   test('failed channel totals keep the videos, and every charged attempt counts', async () => {
-    const failed = { ...error('upstream_failed', { retry: 'yes' }), charged: true, amount: '0.002' };
+    const failed = { ...error('upstream_failed', { retry: 'yes' }), charged: true, amount: '0.005' };
     api.routes[CHANNEL_PATH] = (q) => (q.id ? [502, failed] : channelPage(q));
     const r = await runTool(ARGS);
     assert.equal(r.code, 4, r.log);
@@ -141,7 +150,7 @@ describe('monitor.mjs against a mock API', () => {
     assert.ok(r.out.includes(`  ${MOON}  no channel totals this run`));
     assert.ok(r.log.includes(`${MOON}: 2 videos`));
     assert.equal(calls(CHANNEL_PATH).length, 4); // 1 + 3 attempts
-    assert.match(r.log, /spent \$0\.02\n/); // 0.008 per channel + 3 charged attempts at 0.002
+    assert.match(r.log, /spent \$0\.035\n/); // 0.0125 + 0.0075 for the other list and videos + 3 attempts at 0.005
   });
 
   test('a failed video is skipped and the rest saved', async () => {
@@ -169,10 +178,10 @@ describe('monitor.mjs against a mock API', () => {
       body.meta.billing.amount = '0.004'; // more than the catalog said
       return [status, body];
     };
-    const r = await runTool([...ARGS, '--budget', '0.016']);
+    const r = await runTool([...ARGS, '--budget', '0.025']);
     assert.equal(r.code, 1, r.log);
     assert.ok(r.log.includes(`${MOON}: video moon0000002: budget_reached`));
-    assert.match(r.log, /spent \$0\.016\n/);
+    assert.match(r.log, /spent \$0\.023\n/);
     assert.match(r.out, /Trail Kit · 182,000 subscribers/); // what was paid for is saved and reported
   });
 
@@ -252,7 +261,7 @@ describe('monitor.mjs against a mock API', () => {
     const r = await runTool(['--channel', '@trailkit', '--videos', '2']);
     assert.equal(r.code, 4, r.log);
     assert.match(r.log, /\(charged: unknown\)/);
-    assert.ok(r.log.includes('spent $0.006 (and up to $0.002 more on calls whose answers were lost)'));
+    assert.ok(r.log.includes('spent $0.01 (and up to $0.0025 more on calls whose answers were lost)'));
   });
 });
 
